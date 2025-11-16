@@ -1,0 +1,92 @@
+services:
+  # -----------------
+  #  Primary DB
+  # -----------------
+  primary:
+    image: 'bitnami/postgresql:latest'
+    container_name: primary_db
+    ports:
+      - '5432:5432'
+    volumes:
+      - 'primary_data:/bitnami/postgresql'
+    environment:
+      # --- เปลี่ยนการตั้งค่าที่นี่ ---
+      - POSTGRESQL_USERNAME=${PRIMARY_DB_USER}
+      - POSTGRESQL_PASSWORD=${PRIMARY_DB_PASS}
+      - POSTGRESQL_DATABASE=${PRIMARY_DB_NAME}
+      # --- Replication ---
+      - POSTGRESQL_REPLICATION_MODE=master
+      - POSTGRESQL_REPLICATION_USER=${REPL_USER}
+      - POSTGRESQL_REPLICATION_PASSWORD=${REPL_PASS}
+    env_file:
+      - ./env/.env
+
+  # -----------------
+  #  Replica DB
+  # -----------------
+  replica:
+    image: 'bitnami/postgresql:latest'
+    container_name: replica_db
+    ports:
+      - '5433:5432'
+    depends_on:
+      - primary
+    volumes:
+      - 'replica_data:/bitnami/postgresql'
+    environment:
+      # --- ใช้ User/Pass ของ Primary สำหรับการเชื่อมต่อ ---
+      - POSTGRESQL_USERNAME=${PRIMARY_DB_USER}
+      - POSTGRESQL_PASSWORD=${PRIMARY_DB_PASS}
+      # --- Replication ---
+      - POSTGRESQL_REPLICATION_MODE=slave
+      - POSTGRESQL_MASTER_HOST=primary
+      - POSTGRESQL_MASTER_PORT_NUMBER=5432
+      - POSTGRESQL_REPLICATION_USER=${REPL_USER}
+      - POSTGRESQL_REPLICATION_PASSWORD=${REPL_PASS}
+    env_file:
+      - ./env/.env
+
+  # -----------------
+  #  Flyway database migration
+  # -----------------
+  flyway:
+    image: flyway/flyway:latest
+    container_name: flyway_migrator
+    depends_on:
+      - primary
+    volumes:
+      - ./migrations:/flyway/sql
+      # - ./flyway/conf:/flyway/conf  # <== ถ้าอยากใช้ .conf จริงๆ ต้อง mount แต่ไม่จำเป็นแล้ว
+    environment:
+      # --- เปลี่ยนการตั้งค่าที่นี่ ให้ตรงกับ Primary ---
+      - FLYWAY_URL=jdbc:postgresql://primary:5432/${PRIMARY_DB_NAME}
+      - FLYWAY_USER=${PRIMARY_DB_USER}
+      - FLYWAY_PASSWORD=${PRIMARY_DB_PASS}
+      # - FLYWAY_CONFIG_FILES=/flyway/conf/flyway.conf # <== และต้องสั่งใช้ไฟล์
+    command: "migrate"
+    env_file:
+      - ./env/.env
+
+  # -----------------
+  #  pgAdmin 4 gui
+  # -----------------
+  pgadmin:
+    image: dpage/pgadmin4:latest
+    container_name: pgadmin_gui
+    ports:
+      - "5050:80"
+    depends_on:
+      - primary
+      - replica
+    volumes:
+      - pgadmin_data:/var/lib/pgadmin
+    environment:
+      - PGADMIN_DEFAULT_EMAIL=${PGADMIN_EMAIL}
+      - PGADMIN_DEFAULT_PASSWORD=${PGADMIN_PASS}
+    env_file:
+      - ./env/.env
+
+volumes:
+  primary_data:
+  replica_data:
+  pgadmin_data:

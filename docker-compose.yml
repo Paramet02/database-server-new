@@ -1,0 +1,90 @@
+services:
+  # -----------------
+  #  Primary DB
+  # -----------------
+  primary:
+    image: 'bitnami/postgresql:latest'
+    container_name: primary_db
+    ports:
+      - '5432:5432'
+    volumes:
+      - 'primary_data:/bitnami/postgresql'
+    environment:
+      # setting
+      - POSTGRESQL_USERNAME=${PRIMARY_DB_USER:-admin}
+      - POSTGRESQL_PASSWORD=${PRIMARY_DB_PASS:-password}
+      - POSTGRESQL_DATABASE=${PRIMARY_DB_NAME:-app_db}
+      # --- Replication ---
+      - POSTGRESQL_REPLICATION_MODE=master
+      - POSTGRESQL_REPLICATION_USER=${REPL_USER:-repl_user}
+      - POSTGRESQL_REPLICATION_PASSWORD=${REPL_PASS:-repl_password}
+    env_file:
+      - .env
+
+  # -----------------
+  #  Replica DB
+  # -----------------
+  replica:
+    image: 'bitnami/postgresql:latest'
+    container_name: replica_db
+    ports:
+      - '5433:5432'
+    depends_on:
+      - primary
+    volumes:
+      - 'replica_data:/bitnami/postgresql'
+    environment:
+      # setting
+      - POSTGRESQL_USERNAME=${REPLICA_DB_USER:-admin}
+      - POSTGRESQL_PASSWORD=${REPLICA_DB_PASS:-password}
+      # --- Replication ---
+      - POSTGRESQL_REPLICATION_MODE=slave
+      - POSTGRESQL_MASTER_HOST=primary
+      - POSTGRESQL_MASTER_PORT_NUMBER=5432
+      - POSTGRESQL_REPLICATION_USER=${REPL_USER:-repl_user}
+      - POSTGRESQL_REPLICATION_PASSWORD=${REPL_PASS:-repl_password}
+    env_file:
+      - .env
+
+  # -----------------
+  #  Flyway database migration
+  # -----------------
+  flyway:
+    image: flyway/flyway:latest
+    container_name: flyway_migrator
+    depends_on:
+      - primary
+    volumes:
+      - ./migrations:/flyway/sql
+      - ./flyway/conf/flyway.conf:/flyway/conf/flyway.conf
+    environment:
+      - FLYWAY_URL=jdbc:postgresql://primary:5432/${PRIMARY_DB_NAME:-app_db}
+      - FLYWAY_USER=${PRIMARY_DB_USER:-admin}
+      - FLYWAY_PASSWORD=${PRIMARY_DB_PASS:-password}
+    command: "migrate"
+    env_file:
+      - .env
+
+  # -----------------
+  #  pgAdmin 4 gui
+  # -----------------
+  pgadmin:
+    image: dpage/pgadmin4:latest
+    container_name: pgadmin_gui
+    ports:
+      - "5050:80"
+    depends_on:
+      - primary
+      - replica
+    volumes:
+      - pgadmin_data:/var/lib/pgadmin
+    environment:
+      - PGADMIN_DEFAULT_EMAIL=${PGADMIN_EMAIL:-admin@example.com}
+      - PGADMIN_DEFAULT_PASSWORD=${PGADMIN_PASS:-admin}
+    env_file:
+      - .env
+
+volumes:
+  primary_data:
+  replica_data:
+  pgadmin_data:
